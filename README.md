@@ -1,20 +1,24 @@
-# cf-keystone
+# cf-keystone · 拾雄
 
-自用 Cloudflare Workers 转发微内核。和合伙人一起手搓的项目：代码全公开，每一行都知道在干什么。
+拾雄的自用 Cloudflare Workers 转发微内核，配套本地部署工具和前端面板。代码全公开，每一行都知道在干什么。
+
+- 拾雄导航：https://shixiong.is-a.si
+- shixiong手记：https://github.com/shixiong-works/shixiong-blog
+- GitHub：https://github.com/shixiong-works
 
 ## 为什么再造一个
 
 市面上的同类项目功能多，但有三个我们受不了的点：
 
-1. 全自动部署要交出 Cloudflare API Token，等于把整个账号的钥匙给出去；
+1. 网页一键部署要把 Cloudflare API Token 交给别人的服务器，等于把整个账号的钥匙给出去；
 2. 自动优选、自动换 IP，出口跳来跳去，很多网站要二次连接；
 3. 代码是黑箱，出了问题不知道从哪查。
 
 cf-keystone 的取舍正好反过来：
 
-- **手动部署**，不碰 API Token；
+- **本地部署工具**：Token 只存在自己电脑上、只发给 Cloudflare 官方接口，不出机、不经任何第三方服务器；也可以全手动部署；
 - **配置分工**：环境变量只放入口标识（一经设置不再变更）；其余运行配置全部存放在 KV 里，改配置不用重新部署代码；
-- **优选地址写死**，用自己测过好用的几个，不自动切换，出口稳；
+- **优选地址自己掌控**，用自己测过好用的，不自动乱跳，出口稳；
 - **代码极简**，一个文件就是全部内核，出问题能自己看懂。
 
 ## 功能（v1 内核）
