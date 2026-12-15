@@ -1,15 +1,15 @@
-// 本地模拟请求验证：把 cloudflare:sockets 换成本地桩，其余原样跑 worker.js
+// 本地模拟请求验证：把 cloudflare:sockets 换成本地桩，其余原样跑 _worker.js
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const dir = dirname(fileURLToPath(import.meta.url));
-let src = readFileSync(join(dir, 'worker.js'), 'utf8');
+let src = readFileSync(join(dir, '_worker.js'), 'utf8');
 src = src.replace(
   "import { connect } from 'cloudflare:sockets';",
   'const connect = () => { throw new Error("local stub"); };'
 );
-const tmp = join(dir, '.worker-test-build.mjs');
+const tmp = join(dir, '.pages-test-build.mjs');
 writeFileSync(tmp, src);
 const worker = (await import(tmp)).default;
 

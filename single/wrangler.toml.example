@@ -1,12 +1,13 @@
+# Cloudflare Pages 项目配置样例：复制成 wrangler.toml，改项目名和变量
+# 部署：npx wrangler pages deploy .
+# 不用添加域名，部署完自带 https://项目名.pages.dev 地址
 name = "my-service"
-main = "worker.js"
+pages_build_output_dir = "."
 compatibility_date = "2024-11-01"
 
-# 绑自己的域名时取消下面两行注释，改成你的域名
-# routes = [{ pattern = "sub.example.com", custom_domain = true }]
-
 [vars]
-# KEY / PASS / TG 是密钥，建议用 wrangler secret put 设置，不要写在这里
+# KEY / PASS / TG 是密钥，建议用下面命令设置，不要写在这里：
+# npx wrangler pages secret put KEY --project-name my-service
 SUB = "换成一串随机字符"
 NAME = "demo"
 PREF = "pages.dev,www.shopify.com"
