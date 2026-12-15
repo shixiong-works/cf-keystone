@@ -6,6 +6,8 @@
 - shixiong手记：https://github.com/shixiong-works/shixiong-blog
 - GitHub：https://github.com/shixiong-works
 
+> **不想装面板？看 [single 单文件版](single/)**：不用面板、不用 KV，一个 Worker 部署出来就是订阅页，带密码打开就能拿订阅。适合只想快速起一个节点的人；要在线改配置、批量管优选地址，再用下面的完整版 + 前端面板。
+
 ## 为什么再造一个
 
 市面上的同类项目功能多，但有三个我们受不了的点：
@@ -32,6 +34,10 @@ cf-keystone 的取舍正好反过来：
 - 仅 TCP；UDP 在后续版本考虑（客户端请使用远程 DNS / DoH）
 
 ## 部署
+
+### 单文件版（不用面板）
+
+见 [`single/`](single/)：一个 `worker.js` 就是全部，部署完打开就是订阅页，填对密码显示 V2rayN / Clash / sing-box 订阅，不用面板、不用 KV，配置全走环境变量。部署方法和变量表都在 [`single/README.md`](single/README.md)。
 
 ### 本地一键部署（推荐，已完成）
 
