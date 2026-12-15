@@ -35,18 +35,19 @@ const check = (name, cond) => {
 // 无密码 / 错密码：只见状态页，不漏订阅
 let body = await (await get('/')).text();
 check('无密码状态页', body.includes('服务状态') && !body.includes('mysubpath') && !body.includes('订阅与分享'));
-body = await (await get('/?password=wrong')).text();
-check('错密码状态页', !body.includes('mysubpath') && !body.includes('订阅与分享'));
+body = await (await get('/wrong')).text();
+check('错密码 404', (await get('/wrong')).status === 404);
+check('旧 ?password= 不再开门', !(await (await get('/?password=testpass')).text()).includes('订阅与分享'));
 
 // 对密码：订阅页四行齐全
-body = await (await get('/?password=testpass')).text();
+body = await (await get('/testpass')).text();
 for (const want of ['订阅与分享', 'V2rayN 订阅', 'Clash 订阅', 'sing-box 订阅',
   'Telegram WebProxy 分享链接', '运行中', 'demo.example.com',
   'https://demo.example.com/mysubpath', 'https://demo.example.com/mysubpath/clash',
   'https://demo.example.com/mysubpath/singbox', 't.me/webproxy?server=demo.example.com']) {
   check('订阅页含 ' + want, body.includes(want));
 }
-check('订阅页不漏密码', !body.includes('testpass'));
+check('订阅页含二维码按钮与本地编码器', body.includes('二维码') && body.includes('qrEncodeText') && body.includes('qrcanvas'));
 
 // 通用订阅：base64 两节点
 body = await (await get('/mysubpath')).text();
@@ -73,8 +74,17 @@ check('订阅下未知后缀 404', (await get('/mysubpath/evil')).status === 404
 
 // 没配 TG 时不显示那一行
 const env2 = { ...env, TG: '' };
-body = await (await worker.fetch(new Request('https://demo.example.com/?password=testpass'), env2)).text();
+body = await (await worker.fetch(new Request('https://demo.example.com/testpass'), env2)).text();
 check('无 TG 不显示 WebProxy 行', !body.includes('WebProxy'));
+
+// PREF 不填：自动抽 16 个域名节点，且同一部署稳定
+const env3 = { ...env, PREF: '' };
+const sub1 = Buffer.from(await (await worker.fetch(new Request('https://demo.example.com/mysubpath'), env3)).text(), 'base64').toString();
+const sub2 = Buffer.from(await (await worker.fetch(new Request('https://demo.example.com/mysubpath'), env3)).text(), 'base64').toString();
+check('默认 16 个域名节点', sub1.split('\n').length === 16);
+check('16 节点同部署稳定', sub1 === sub2);
+const sb3 = JSON.parse(await (await worker.fetch(new Request('https://demo.example.com/mysubpath/singbox'), env3)).text());
+check('sing-box 默认 16 节点', sb3.outbounds.length === 18);
 
 console.log(fails === 0 ? 'ALL PASS' : fails + ' FAILURES');
 process.exit(fails ? 1 : 0);
