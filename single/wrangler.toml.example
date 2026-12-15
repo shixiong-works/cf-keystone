@@ -1,0 +1,14 @@
+name = "my-service"
+main = "worker.js"
+compatibility_date = "2024-11-01"
+
+# 绑自己的域名时取消下面两行注释，改成你的域名
+# routes = [{ pattern = "sub.example.com", custom_domain = true }]
+
+[vars]
+# KEY / PASS / TG 是密钥，建议用 wrangler secret put 设置，不要写在这里
+SUB = "换成一串随机字符"
+NAME = "demo"
+PREF = "pages.dev,www.shopify.com"
+RELAY = ""
+WSPATH = "/wsdemo"
