@@ -1,4 +1,4 @@
-// 单文件服务（Cloudflare Pages 版）：部署出来就是一个网页，不用前端面板、不用添加域名，
+// 单文件服务（Cloudflare Pages 版）：部署出来就是一个网页，不用前端面板、不用添加域名， v1.0
 // 自带 *.pages.dev 地址。把本文件命名为 _worker.js 放进 Pages 项目根目录即生效（高级模式）。
 // 就填两个变量：KEY 填一个 UUID，PASS 填你自己定的密码。
 // 打开地址后面加 /密码（例：https://你的项目名.pages.dev/你的密码）就是订阅页；
@@ -474,17 +474,23 @@ function 入口清单(cfg, host) {
   return pool.slice(0, 16);
 }
 
+function 订阅路径(cfg) {
+  const base = cfg.wsPath || '/';
+  if (/[?&]ed=/.test(base)) return base;
+  return base + (base.includes('?') ? '&' : '?') + 'ed=2560';
+}
+
 function 生成订阅(request, cfg) {
   const host = new URL(request.url).hostname;
   const name = (cfg.subName || 'ks').trim();
   const endpoints = 入口清单(cfg, host);
-  const pathParam = cfg.wsPath ? `&path=${encodeURIComponent(cfg.wsPath)}` : '&path=%2F';
+  const pathParam = `&path=${encodeURIComponent(订阅路径(cfg))}`;
 
   const links = endpoints.map((ep, i) => {
     const epHost = ep.includes(':') && !ep.startsWith('[') ? `[${ep}]` : ep;
     return (
       `${协议头}://${cfg.uid}@${epHost}:443?encryption=none&security=tls` +
-      `&sni=${host}&fp=chrome&type=ws&host=${host}${pathParam}` +
+      `&sni=${host}&fp=firefox&alpn=${encodeURIComponent('http/1.1')}&type=ws&host=${host}${pathParam}` +
       `#${encodeURIComponent(节点名(cfg, name, ep, i))}`
     );
   });
@@ -505,7 +511,7 @@ function 节点表(request, cfg) {
     组: name,
     址: ep.replace(/^\[|\]$/g, ''),
     目标: host,
-    路径: cfg.wsPath || '/',
+    路径: 订阅路径(cfg),
     标识: cfg.uid,
   }));
 }
@@ -541,6 +547,8 @@ function 渲染甲(nodes) {
     out += '    network: ws\n';
     out += '    tls: true\n';
     out += '    udp: true\n';
+    out += '    alpn: [http/1.1]\n';
+    out += '    client-fingerprint: firefox\n';
     out += '    servername: ' + n.目标 + '\n';
     out += '    ws-opts:\n';
     out += '      path: ' + q(n.路径) + '\n';
@@ -565,7 +573,7 @@ function 渲染乙(nodes) {
     server: n.址,
     server_port: 443,
     uuid: n.标识,
-    tls: { enabled: true, server_name: n.目标 },
+    tls: { enabled: true, server_name: n.目标, alpn: ['http/1.1'], utls: { enabled: true, fingerprint: 'firefox' } },
     transport: { type: 'ws', path: n.路径, headers: { Host: n.目标 } },
   }));
   outs.push({
@@ -704,7 +712,7 @@ async function 处理会话(ws, earlyDataB64, uidBytes, cfg, colo) {
   const cmdIndex = 18 + optLen;
   await fill(cmdIndex + 1);
   const command = buffer[cmdIndex];
-  if (command !== 1) {
+  if (command !== 1 && command !== 2) {
     throw new Error('unsupported');
   }
 
@@ -736,6 +744,11 @@ async function 处理会话(ws, earlyDataB64, uidBytes, cfg, colo) {
   }
 
   const firstPayload = buffer.subarray(addrIndex);
+  if (command === 2) {
+    if (port !== 53) throw new Error('unsupported');
+    await 处理域名查询(ws, reader, firstPayload, version);
+    return;
+  }
   const relayList = 选中转(cfg.relayRaw, port, colo);
 
   // 当前远端连接（可被备用线路替换）
@@ -840,6 +853,83 @@ async function 处理会话(ws, earlyDataB64, uidBytes, cfg, colo) {
 
   try { ws.close(); } catch (_) {}
   await 上行.catch(() => {});
+}
+
+// DNS-only UDP：入帧是 2 字节长度前缀 + 查询包，帧可跨 WS 消息切分，先攒齐再拆。
+// 每包查询单独开 TCP 连 8.8.4.4:53（DNS over TCP 同样带 2 字节长度头），
+// 应答去掉长度头后按同样帧格式包回，首帧前带响应头。并发查询各自作答，靠查询编号对号。
+async function 处理域名查询(ws, reader, firstPayload, version) {
+  let buffer = firstPayload;
+  let headerSent = false;
+  const pending = new Set();
+
+  function sendAnswer(answer) {
+    if (ws.readyState !== 1) return;
+    const frame = new Uint8Array(2 + answer.length);
+    frame[0] = (answer.length >> 8) & 0xff;
+    frame[1] = answer.length & 0xff;
+    frame.set(answer, 2);
+    if (!headerSent) {
+      headerSent = true;
+      ws.send(拼接字节(new Uint8Array([version, 0]), frame));
+    } else {
+      ws.send(frame);
+    }
+  }
+
+  async function askOnce(query) {
+    const socket = connect({ hostname: '8.8.4.4', port: 53 });
+    try {
+      const writer = socket.writable.getWriter();
+      const framed = new Uint8Array(2 + query.length);
+      framed[0] = (query.length >> 8) & 0xff;
+      framed[1] = query.length & 0xff;
+      framed.set(query, 2);
+      await writer.write(framed);
+      writer.releaseLock();
+
+      const r = socket.readable.getReader();
+      let got = new Uint8Array(0);
+      const deadline = Date.now() + 5000;
+      while (got.length < 2 || got.length < 2 + ((got[0] << 8) | got[1])) {
+        const remain = deadline - Date.now();
+        if (remain <= 0) throw new Error('timeout');
+        const { done, value } = await Promise.race([
+          r.read(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), remain)),
+        ]);
+        if (done) break;
+        if (value && value.byteLength) got = 拼接字节(got, value);
+        if (got.length > 65537) throw new Error('too-large');
+      }
+      if (got.length < 2) return;
+      const ansLen = (got[0] << 8) | got[1];
+      if (ansLen === 0 || got.length < 2 + ansLen) return;
+      sendAnswer(got.subarray(2, 2 + ansLen));
+    } finally {
+      try { socket.close(); } catch (_) {}
+    }
+  }
+
+  for (;;) {
+    // 先把攒齐的帧全部拆出来派出去
+    while (buffer.length >= 2) {
+      const len = (buffer[0] << 8) | buffer[1];
+      if (len === 0 || len > 4096) throw new Error('bad-frame');
+      if (buffer.length < 2 + len) break;
+      const query = buffer.subarray(2, 2 + len);
+      buffer = buffer.subarray(2 + len);
+      const job = askOnce(query).catch(() => {});
+      pending.add(job);
+      job.finally(() => pending.delete(job));
+    }
+    if (buffer.length > 65536) throw new Error('too-large');
+    const chunk = await reader.read();
+    if (chunk === null) break;
+    buffer = 拼接字节(buffer, chunk);
+  }
+  await Promise.allSettled(Array.from(pending));
+  try { ws.close(); } catch (_) {}
 }
 
 // 把消息（含 early data）包装成一个简单的异步读取器
