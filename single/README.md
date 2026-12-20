@@ -1,7 +1,5 @@
 # 单文件版（Pages）：部署出来就是一个网页
 
-> 如果这个单文件版对你有帮助，点个 ⭐ Star 收藏一下，就是最大的感谢。
-
 不用前端面板，也不用添加域名。一个 `_worker.js` 文件部署到 Cloudflare Pages，
 自带 `*.pages.dev` 地址，打开地址后面加 /密码，就是订阅页：
 V2rayN / Clash / sing-box 三条订阅、Telegram WebProxy 分享链接（配了才显示）、
@@ -32,6 +30,7 @@ V2rayN / Clash / sing-box 三条订阅、Telegram WebProxy 分享链接（配了
 | `RELAY` | 否 | 备用线路（反代），不填自带三条；自己填就逗号分隔多值，支持 `{colo}` 占位符；填 `off` 关掉 |
 | `WSPATH` | 否 | 连接路径，如 `/wsdemo`；留空任意路径可连 |
 | `TG` | 否 | Telegram WebProxy 密钥；填了订阅页才显示那一行 |
+| `GUARD` | 否 | CPU 保护开关，填 `1` 开启，默认关。开启后单条连接转满约 384KB 主动断开、客户端自动重连，防免费套餐 CPU 超限；大文件下载可能受影响，下载时不建议开 |
 
 ## 部署方法一：Cloudflare 后台上传（最简单）
 
@@ -75,7 +74,3 @@ npx wrangler pages deploy .
 - 改入口清单、备用线路就是改 `PREF` / `RELAY` 变量再重新部署，没有面板热改。
 - 本地验证：`node --check _worker.js` 查语法，`node test.mjs` 跑模拟请求
   （页面、密码门、四种订阅格式、UA 自适应、404）。
-
----
-
-致谢前人见[主仓致谢节](https://github.com/shixiong-works/cf-keystone#致谢前人)：我们是踩着前人的路走到这里的，后人记得你们。

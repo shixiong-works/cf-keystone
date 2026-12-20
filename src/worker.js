@@ -1,7 +1,7 @@
 // 通用转发服务 v1.0
 // 配置分工：环境变量只放入口标识（必填，设置后不变更）；
 // 其余运行配置存放在 KV 中（键 config；键 config_prev 为回滚副本），
-// 包括入口路径 / 优选地址 / 名称 / 备用线路（逗号分隔多值，支持 {colo} 占位符）/ 订阅路径。
+// 包括入口路径 / 优选地址 / 名称 / 备用线路（逗号分隔多值，支持 {colo} 占位符）/ 订阅路径 / 保护开关。
 // 订阅路径之下另开配置小口（数字后缀区分动作），只认入口标识：看状态 / 读配置 / 写配置 / 回滚。
 // 家宽池另存一对键（pool / pool_prev，同样两份轮回），经小口写入；订阅路径加 chain 后缀吐链式文件。
 
@@ -25,6 +25,7 @@ export default {
       entryNotes: (kv.entryNotes && typeof kv.entryNotes === 'object') ? kv.entryNotes : {},
       relayRaw: kv.relay || '',
       subToken: (kv.subPath || '').trim(),
+      guard: (kv.guard === 1 || kv.guard === '1' || kv.guard === true) ? 1 : 0,
     };
     if (!cfg.uid) {
       return new Response('error', { status: 500 });
@@ -598,6 +599,23 @@ async function 处理会话(ws, earlyDataB64, uidBytes, cfg, colo) {
 
   const relayList = 选中转(cfg.relayRaw, port, colo);
 
+  // 保护开关（默认关）：开启后单条连接上下行合计计量，
+  // 转满约 384KiB 或 96 块就主动断开，让客户端重连新连接，
+  // 避免单条连接把免费套餐的计算额度烧穿被中途终止。
+  // 当前块先送达再断，不丢已到手的数据；域名查询分支不计量。
+  const 预算 = cfg.guard ? { bytes: 0, chunks: 0, hit: false } : null;
+  function 计量(n) {
+    if (!预算) return false;
+    if (预算.hit) return true;
+    预算.bytes += n;
+    预算.chunks += 1;
+    if (预算.bytes >= 384 * 1024 || 预算.chunks >= 96) {
+      预算.hit = true;
+      return true;
+    }
+    return false;
+  }
+
   // 当前远端连接（可被备用线路替换）
   const state = {
     writerPromise: null,
@@ -624,6 +642,7 @@ async function 处理会话(ws, earlyDataB64, uidBytes, cfg, colo) {
         } catch (_) {
           // 远端正在切换/已断：丢弃这一片，等备用线路接管
         }
+        if (计量(chunk.length)) break;
       }
     } catch (_) {
     } finally {
@@ -650,6 +669,7 @@ async function 处理会话(ws, earlyDataB64, uidBytes, cfg, colo) {
           delivered += value.byteLength;
           if (ws.readyState === 1) ws.send(value);
           else break;
+          if (计量(value.byteLength)) break;
         }
       }
     } catch (_) {
@@ -661,7 +681,10 @@ async function 处理会话(ws, earlyDataB64, uidBytes, cfg, colo) {
   async function dial(targetHost, targetPortNum) {
     const socket = connect({ hostname: targetHost, port: targetPortNum });
     const writer = attach(socket);
-    if (firstPayload.length) await writer.write(firstPayload);
+    if (firstPayload.length) {
+      await writer.write(firstPayload);
+      计量(firstPayload.length);
+    }
     return socket;
   }
 
@@ -895,6 +918,7 @@ function 配置摘要(cfg, hasPrev) {
     notes: Object.keys(cfg.entryNotes || {}).length,
     hasPrev: !!hasPrev,
     sub: cfg.subToken ? '/' + cfg.subToken : '',
+    guard: cfg.guard ? 1 : 0,
   };
 }
 
@@ -937,6 +961,11 @@ function 清洗配置(body) {
     if (Object.keys(notes).length > 96) return null;
     out.entryNotes = notes;
   }
+  if (body.guard !== undefined) {
+    if (body.guard === 1 || body.guard === '1' || body.guard === true) out.guard = 1;
+    else if (body.guard === 0 || body.guard === '0' || body.guard === false) out.guard = 0;
+    else return null;
+  }
   if (!Object.keys(out).length) return null;
   return out;
 }
@@ -971,6 +1000,7 @@ async function 处理配置口(request, env, cfg, subPath) {
         relay: c.relay || '',
         subPath: c.subPath || '',
         entryNotes: (c.entryNotes && typeof c.entryNotes === 'object') ? c.entryNotes : {},
+        guard: (c.guard === 1 || c.guard === '1' || c.guard === true) ? 1 : 0,
       },
       hasPrev: !!prev,
     });
@@ -997,6 +1027,7 @@ async function 处理配置口(request, env, cfg, subPath) {
       relayRaw: merged.relay || '',
       subToken: (merged.subPath || '').trim(),
       entryNotes: (merged.entryNotes && typeof merged.entryNotes === 'object') ? merged.entryNotes : {},
+      guard: (merged.guard === 1 || merged.guard === '1' || merged.guard === true) ? 1 : 0,
     };
     const { prev } = await 读两份(env);
     return JSON响应(配置摘要(新cfg, !!prev));

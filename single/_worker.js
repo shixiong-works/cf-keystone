@@ -6,7 +6,9 @@
 // 可选变量：SUB 订阅路径（默认用 KEY）、NAME 节点名前缀、
 // PREF 入口清单（逗号分隔；不填自动从优选域名池抽 16 个域名节点）、
 // RELAY 备用线路（不填自带三条反代；填 off 关掉）、
-// WSPATH 连接路径、TG Telegram WebProxy 密钥（填了才显示那一行）。
+// WSPATH 连接路径、TG Telegram WebProxy 密钥（填了才显示那一行）、
+// GUARD 保护开关（填 1 开启，默认关：单条连接转满约 384KB 主动断开、客户端重连，
+// 防免费套餐计算额度超限；大文件下载可能受影响，下载时不建议开）。
 
 import { connect } from 'cloudflare:sockets';
 
@@ -24,6 +26,7 @@ export default {
       relayRaw: (env.RELAY || '').trim() || 'proxyip.cmliussss.net:443,proxyip.jp.cmliussss.net:443,{colo}.proxyip.cmliussss.net:443',
       subToken: (env.SUB || '').trim(),
       tgSecret: (env.TG || '').trim(),
+      guard: String(env.GUARD || '').trim() === '1' ? 1 : 0,
     };
     if (!cfg.uid || !cfg.pass) return new Response('error', { status: 500 });
     const url = new URL(request.url);
@@ -751,6 +754,22 @@ async function 处理会话(ws, earlyDataB64, uidBytes, cfg, colo) {
   }
   const relayList = 选中转(cfg.relayRaw, port, colo);
 
+  // 保护开关（默认关）：开启后单条连接上下行合计计量，
+  // 转满约 384KiB 或 96 块就主动断开，让客户端重连新连接。
+  // 当前块先送达再断；域名查询分支不计量。
+  const 预算 = cfg.guard ? { bytes: 0, chunks: 0, hit: false } : null;
+  function 计量(n) {
+    if (!预算) return false;
+    if (预算.hit) return true;
+    预算.bytes += n;
+    预算.chunks += 1;
+    if (预算.bytes >= 384 * 1024 || 预算.chunks >= 96) {
+      预算.hit = true;
+      return true;
+    }
+    return false;
+  }
+
   // 当前远端连接（可被备用线路替换）
   const state = {
     writerPromise: null,
@@ -777,6 +796,7 @@ async function 处理会话(ws, earlyDataB64, uidBytes, cfg, colo) {
         } catch (_) {
           // 远端正在切换/已断：丢弃这一片，等备用线路接管
         }
+        if (计量(chunk.length)) break;
       }
     } catch (_) {
     } finally {
@@ -803,6 +823,7 @@ async function 处理会话(ws, earlyDataB64, uidBytes, cfg, colo) {
           delivered += value.byteLength;
           if (ws.readyState === 1) ws.send(value);
           else break;
+          if (计量(value.byteLength)) break;
         }
       }
     } catch (_) {
@@ -814,7 +835,10 @@ async function 处理会话(ws, earlyDataB64, uidBytes, cfg, colo) {
   async function dial(targetHost, targetPortNum) {
     const socket = connect({ hostname: targetHost, port: targetPortNum });
     const writer = attach(socket);
-    if (firstPayload.length) await writer.write(firstPayload);
+    if (firstPayload.length) {
+      await writer.write(firstPayload);
+      计量(firstPayload.length);
+    }
     return socket;
   }
 
