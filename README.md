@@ -1,10 +1,14 @@
 # cf-keystone · 拾雄
 
+> 如果这个项目对你有帮助，点个 ⭐ Star 收藏一下，就是最大的感谢。
+
 拾雄的自用 Cloudflare Workers 转发微内核，配套本地部署工具和前端面板。代码全公开，每一行都知道在干什么。
 
 - 拾雄导航：https://shixiong.is-a.si
 - shixiong手记：https://github.com/shixiong-works/shixiong-blog
 - GitHub：https://github.com/shixiong-works
+
+> **不想装面板？看 [single 单文件版](single/)**：不用面板、不用 KV、不用添加域名，一个 `_worker.js` 部署到 Cloudflare Pages 就是订阅页，自带 `pages.dev` 地址，带密码打开就能拿订阅。适合只想快速起一个节点的人；要在线改配置、批量管优选地址，再用下面的完整版 + 前端面板。
 
 ## 为什么再造一个
 
@@ -29,10 +33,14 @@ cf-keystone 的取舍正好反过来：
 - **前端面板**（独立仓 cf-keystone-panel）：在线改优选地址/备注/备用线路，批量导入，随机优选域名至少 10 个，保存有提示并延迟复读确认；订阅二维码在面板本地生成、不经第三方接口（订阅链接含钥匙，绝不外发）
 - 备用线路（可选）：直连回程无数据时自动改走备用线路重连，支持多值、支持 `{colo}` 占位符
 - 根路径 `/` 是普通状态页，`/health` 返回健康检查 JSON，不暴露服务信息
-- UDP 仅放行 DNS（53 端口）转发，保证手机端远程解析可用
+- TCP 转发；UDP 仅放行 DNS（53 端口），保证手机端远程解析可用，其余 UDP 不转发
 - CPU 保护开关（默认关闭，面板可开关）：开启后单条连接转满约 384KB 主动断开、客户端自动重连，防免费套餐 CPU 超限；大文件下载时不建议开
 
 ## 部署
+
+### 单文件版（不用面板）
+
+见 [`single/`](single/)：Pages 版，一个 `_worker.js` 就是全部，不用添加域名，部署完自带 `pages.dev` 地址，打开就是订阅页，填对密码显示 V2rayN / Clash / sing-box 订阅，不用面板、不用 KV，配置全走环境变量。部署方法和变量表都在 [`single/README.md`](single/README.md)。
 
 ### 本地一键部署（推荐，已完成）
 
@@ -88,3 +96,13 @@ cf-keystone 的取舍正好反过来：
 ## 许可
 
 MIT
+
+---
+
+## 致谢前人
+
+我们是踩着前人的路走到这里的，不是自己爬起来的。
+
+感谢 cmliu（cmliussss）的 edgetunnel 与长期维护的公共中转，把光照了出去；感谢 Joey 的面板思路、xmwengxing 的 CFPilot 开先河之举，以及 eooce 等开源作者在机制上的启发。还有许多叫不上名字、把教程和经验留在公开处的人。
+
+后人记得你们。愿后来的人，也能踩着我们的路，少走一点弯路。
